@@ -15,7 +15,10 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install ruff==0.13.3 bandit==1.8.6
       - run: ruff check --select E9,F63,F7,F82 src tests
-      - run: python -m unittest discover -s tests -v
+      - name: Check database settings
+        run: python -m unittest discover -s tests -p 'test_settings.py' -v
+      - name: Verify the synthetic taxi batch in Spark
+        run: docker compose -f compose.test.yml run --rm spark-tests
       - run: bandit -r src -ll
       - run: docker compose config --quiet
         env:

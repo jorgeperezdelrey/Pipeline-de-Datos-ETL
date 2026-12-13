@@ -1,0 +1,23 @@
+# Local Spark verification with synthetic data. No database or credentials required.
+services:
+  spark-tests:
+    image: apache/spark:3.5.0
+    network_mode: none
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    working_dir: /workspace
+    environment:
+      PYTHONPATH: /workspace
+      SPARK_LOCAL_IP: 127.0.0.1
+      PYTHONDONTWRITEBYTECODE: "1"
+    volumes:
+      - ./src:/workspace/src:ro
+      - ./tests:/workspace/tests:ro
+    entrypoint: ["/opt/spark/bin/spark-submit"]
+    command:
+      - --master
+      - "local[2]"
+      - --conf
+      - spark.sql.warehouse.dir=/tmp/warehouse
+      - /workspace/tests/test_transform.py
+      - -v

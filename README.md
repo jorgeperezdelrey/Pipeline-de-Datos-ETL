@@ -1,264 +1,96 @@
-# Pipeline ETL Medallion con NYC Taxi
+# NYC Taxi ETL con PySpark y MySQL
 
 [![DevSecOps](https://github.com/jorgemusin2005-droid/Pipeline-de-Datos-ETL/actions/workflows/devsecops.yml/badge.svg)](https://github.com/jorgemusin2005-droid/Pipeline-de-Datos-ETL/actions/workflows/devsecops.yml)
 
-Proyecto de Data Engineering preparado para portfolio que implementa un
-pipeline ETL completo sobre el dataset NYC TLC Yellow Taxi usando Apache Spark,
-Python, MySQL, Docker Compose y Jupyter.
+¿Cómo convertir un fichero de viajes en cifras diarias de demanda e ingresos sin contar dos veces el mismo trayecto? Este pipeline lee los registros de Yellow Taxi, valida y depura los viajes con PySpark y carga cinco tablas analíticas en MySQL.
 
-El proyecto sigue la Arquitectura Medallion:
+[Transformaciones](src/etl/transform.py) · [Pruebas con Spark](tests/test_transform.py) · [Datos de ejemplo](tests/fixtures/trips.csv) · [Esquema SQL](sql/init.sql)
 
-- Bronze: archivos Parquet raw descargados desde NYC TLC.
-- Silver: registros de viajes limpios, tipados y particionados.
-- Gold: tablas dimensionales y analiticas listas para consumo.
-- MySQL: capa relacional de serving con hechos, dimensiones y agregados.
+## Prueba rápida con cinco registros
 
-## Arquitectura
+Desde la raíz del repositorio, con Docker y Compose v2, ejecuta el mismo comando que usa [GitHub Actions](.github/workflows/devsecops.yml).
 
-```text
-Datos publicos de NYC TLC
-  |-- Yellow Taxi Trip Records Parquet
-  |-- Taxi Zone Lookup CSV
-        |
-        v
-data/bronze + data/raw/taxi_zones
-        |
-        v
-ETL con PySpark
-  |-- validacion de esquema
-  |-- limpieza de nulos y outliers
-  |-- casteo de tipos
-  |-- normalizacion de fechas
-  |-- enriquecimiento con zonas de taxi
-        |
-        v
-Almacenamiento Medallion
-  |-- data/silver/yellow_taxi_trips
-  |-- data/gold/dim_date
-  |-- data/gold/dim_zone
-  |-- data/gold/fact_trips
-  |-- data/gold/agg_daily_demand
-  |-- data/gold/agg_zone_revenue
-        |
-        v
-Data Warehouse en MySQL
-        |
-        v
-Analisis en Jupyter Notebook
+```sh
+docker compose -f compose.test.yml run --rm spark-tests
 ```
 
-## Stack Tecnologico
+Docker descarga la imagen de Spark 3.5.0 la primera vez. Las dos pruebas se ejecutan sin red, sin credenciales y sin arrancar MySQL. La muestra es ficticia y se lee desde un CSV para facilitar su revisión.
 
-- Python 3
-- Apache Spark / PySpark
-- MySQL 8.4
-- Docker Compose
-- JupyterLab
-- pandas, SQLAlchemy, matplotlib, seaborn
+| Etapa | Resultado esperado |
+| --- | --- |
+| Entrada | 5 filas, incluida una repetida, una sin distancia y otra con la llegada anterior a la salida. |
+| Silver | Quedan 2 viajes válidos de 10 y 20 minutos. Se comprueba también la velocidad calculada. |
+| Gold | Para el 3 de enero de 2024 y la zona 101, se obtienen 2 viajes, 3 pasajeros, 6 millas y 36,00 USD. |
 
-## Estructura del Repositorio
-
-```text
-.
-|-- data/
-|   |-- bronze/
-|   |-- silver/
-|   |-- gold/
-|   `-- raw/taxi_zones/
-|-- notebooks/
-|-- sql/
-|   `-- init.sql
-|-- src/
-|   |-- config/settings.py
-|   |-- etl/extract.py
-|   |-- etl/transform.py
-|   |-- main.py
-|   `-- utils/spark_utils.py
-|-- tests/
-|-- docker-compose.yml
-`-- requirements.txt
-```
-
-## Requisitos Previos
-
-- Docker y Docker Compose
-- Python 3.10 o superior para ejecutar scripts auxiliares en local
-- Espacio suficiente en disco para el archivo Parquet de muestra y las capas
-  generadas
-
-La muestra por defecto usa los viajes Yellow Taxi de enero de 2024 publicados en
-la pagina oficial de NYC TLC Trip Record Data.
-
-Fuente oficial: https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page
+La prueba verifica la limpieza, el importe de cada viaje y la agregación diaria. La lectura del Parquet oficial y la carga JDBC se ejecutan en el recorrido completo.
 
 ## Arquitectura
 
 ```mermaid
 flowchart LR
-    A["NYC Taxi"] --> B["Bronze"]
-    B --> C["Spark / Silver"]
-    C --> D["Gold"]
-    D --> E["MySQL"]
+    A["NYC TLC · Parquet"] --> B["Bronze"]
+    B --> C["PySpark · Silver"]
+    C --> D["Gold · cinco tablas"]
+    Z["Catálogo de zonas · CSV"] --> D
+    D --> E["MySQL 8.4"]
+    E --> F["JupyterLab"]
 ```
 
-## Ejecucion Paso a Paso
+- **Bronze** conserva los viajes publicados por NYC TLC. [El extractor](src/etl/extract.py) almacena el catálogo de zonas por separado.
+- **Silver** normaliza fechas y tipos, filtra viajes inválidos y elimina duplicados. Los resultados se particionan por fecha de recogida.
+- **Gold** genera dos dimensiones (`dim_date` y `dim_zone`), una tabla de hechos (`fact_trips`) y dos agregados (`agg_daily_demand` y `agg_zone_revenue`).
+- [El proceso principal](src/main.py) escribe las cinco tablas en Parquet y las carga por JDBC en MySQL.
 
-### 1. Levantar MySQL y Jupyter/PySpark
+## Ejecución completa
 
-Copia `.env.example` a `.env` y genera valores distintos para las tres variables vacías.
+### 1. Preparar el entorno
 
-```bash
+Usa Docker Compose v2 y Python 3.10 o posterior para el extractor. Copia `.env.example` en `.env` y asigna valores locales distintos a `MYSQL_PASSWORD`, `MYSQL_ROOT_PASSWORD` y `JUPYTER_TOKEN`. Mantén ese archivo fuera de Git.
+
+```powershell
+Copy-Item .env.example .env
+```
+
+En macOS o Linux usa `cp .env.example .env`. Después de editar el archivo, ejecuta estos comandos desde la raíz.
+
+```sh
+docker compose config --quiet
 docker compose up -d --build
-```
-
-Servicios disponibles:
-
-- MySQL: `localhost:3307`
-- JupyterLab: `http://localhost:8888`
-- Token de Jupyter: usa el valor de `JUPYTER_TOKEN` de tu archivo `.env`.
-- Spark UI durante la ejecucion: `http://localhost:4040`
-
-### 2. Instalar dependencias minimas para descargar datos en local
-
-```bash
-python -m pip install requests tqdm
-```
-
-Este paso es suficiente para ejecutar `extract.py` desde tu maquina local. El
-contenedor Docker ya incluye el runtime de Spark/Jupyter y las dependencias
-principales para ejecutar el pipeline.
-
-### 3. Descargar los datos fuente
-
-```bash
-python -m src.etl.extract
-```
-
-Este comando descarga:
-
-- `data/bronze/yellow_tripdata_2024-01.parquet`
-- `data/raw/taxi_zones/taxi_zone_lookup.csv`
-
-Para sobrescribir archivos existentes:
-
-```bash
-python -m src.etl.extract --force
-```
-
-### 4. Ejecutar el pipeline ETL con Spark
-
-Desde el contenedor Jupyter/PySpark:
-
-```bash
-docker exec -it nyc_taxi_pyspark_jupyter python -m src.main
-```
-
-El pipeline realiza:
-
-- Limpieza Bronze -> Silver y escritura en Parquet particionado.
-- Generacion de tablas Gold.
-- Carga por JDBC en las tablas MySQL:
-  - `dim_date`
-  - `dim_zone`
-  - `fact_trips`
-  - `agg_daily_demand`
-  - `agg_zone_revenue`
-
-### 5. Abrir JupyterLab
-
-Accede a:
-
-```text
-http://localhost:8888
-```
-
-Usa el valor de `JUPYTER_TOKEN` de tu `.env`.
-
-Crea `notebooks/01_data_analysis.ipynb` usando la plantilla de analisis del
-proyecto.
-
-## Conexion a MySQL
-
-Parámetros de desarrollo local:
-
-```text
-Host: localhost
-Port: 3307
-Database: nyc_taxi_dw
-User: etl_user
-Password: valor de MYSQL_PASSWORD configurado en .env
-```
-
-Dentro de Docker, el host de MySQL es `mysql` y el puerto interno sigue siendo
-`3306`.
-
-## Modelo de Datos
-
-### Dimensiones
-
-- `dim_date`: atributos de calendario para fechas de recogida y llegada.
-- `dim_zone`: metadatos de las zonas de taxi de NYC.
-
-### Tabla de Hechos
-
-- `fact_trips`: tabla de hechos a nivel de viaje limpio.
-
-### Agregados
-
-- `agg_daily_demand`: metricas diarias de demanda e ingresos por zona de
-  recogida.
-- `agg_zone_revenue`: metricas de ingresos y propinas por par zona de
-  recogida/llegada.
-
-## Buenas Practicas Aplicadas
-
-- Paquete Python modular bajo `src/`.
-- Configuracion explicita en `src/config/settings.py`.
-- Factory de SparkSession en `src/utils/spark_utils.py`.
-- Logica de transformacion aislada en `src/etl/transform.py`.
-- Logica de descarga aislada en `src/etl/extract.py`.
-- Entorno Dockerizado con MySQL y PySpark/Jupyter.
-- Validacion basica de entradas y manejo de excepciones.
-- Codigo orientado a PEP8 con docstrings.
-
-## Comandos Utiles
-
-Ver contenedores en ejecucion:
-
-```bash
 docker compose ps
 ```
 
-Ver logs del contenedor de Jupyter/PySpark:
+### 2. Descargar los datos originales
 
-```bash
-docker logs nyc_taxi_pyspark_jupyter
+El archivo mensual se obtiene de [NYC Taxi & Limousine Commission](https://www.nyc.gov/site/tlc/about/tlc-trip-record-data.page). El extractor utiliza los [viajes de enero de 2024](https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2024-01.parquet) y el [catálogo de zonas](https://d37ci6vzurychx.cloudfront.net/misc/taxi_zone_lookup.csv).
+
+```sh
+python -m pip install requests tqdm
+python -m src.etl.extract
 ```
 
-Detener el stack:
+Comprueba que existan `data/bronze/yellow_tripdata_2024-01.parquet` y `data/raw/taxi_zones/taxi_zone_lookup.csv`. El extractor conserva los archivos existentes. Usa `python -m src.etl.extract --force` únicamente para volver a descargarlos.
 
-```bash
-docker compose down
+### 3. Ejecutar las transformaciones y la carga
+
+```sh
+docker compose exec pyspark-jupyter python -m src.main
 ```
 
-Detener el stack y eliminar el volumen de MySQL:
+La carga MySQL actual usa `append`. Antes de repetirla sobre la misma base, comprueba los datos ya cargados. Para automatizar reintentos haría falta una estrategia de sustitución por lote o de deduplicación en destino.
 
-```bash
-docker compose down -v
+### 4. Consultar el resultado
+
+Abre [JupyterLab](http://127.0.0.1:8888) con tu `JUPYTER_TOKEN`. La interfaz de Spark está en [el puerto 4040](http://127.0.0.1:4040) mientras se ejecuta la aplicación. Para conectar un cliente MySQL, usa `127.0.0.1:3307`, la base `nyc_taxi_dw`, el usuario `etl_user` y tu contraseña local. En la red de Compose, el servidor es `mysql:3306`.
+
+```sql
+SELECT date_key, pickup_location_id, total_trips, total_revenue
+FROM agg_daily_demand
+ORDER BY total_trips DESC, date_key, pickup_location_id
+LIMIT 10;
 ```
 
-Reconstruir la imagen de Jupyter/PySpark si cambian las dependencias:
+Para detener los servicios y conservar el volumen MySQL, usa `docker compose down`.
 
-```bash
-docker compose build pyspark-jupyter
-```
+## Alcance y mantenimiento
 
-## Notas
-
-El dataset de NYC TLC puede evolucionar con el tiempo. La capa de
-transformacion maneja varias columnas opcionales de forma defensiva, pero los
-cambios de esquema deben revisarse cuando se cambie de mes o de anio.
-
-## Security Considerations
-
-MySQL, Jupyter y Spark publican exclusivamente en loopback. JDBC requiere TLS y admite `MYSQL_TLS_MODE=VERIFY_IDENTITY` con un almacén de confianza configurado. Evita reutilizar credenciales entregadas con versiones antiguas. La carga actual usa append y requiere una estrategia de staging o deduplicación antes de programar reintentos.
+Los puertos se publican en la interfaz local. La [configuración JDBC](src/config/settings.py) exige TLS y admite `MYSQL_TLS_MODE=VERIFY_IDENTITY` si se configura el almacén de confianza. Si se cambia de mes, revisa las columnas obligatorias y opcionales antes de reutilizar las transformaciones.
