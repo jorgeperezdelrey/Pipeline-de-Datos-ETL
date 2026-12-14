@@ -1,6 +1,6 @@
 # NYC Taxi ETL con PySpark y MySQL
 
-[![DevSecOps](https://github.com/jorgemusin2005-droid/Pipeline-de-Datos-ETL/actions/workflows/devsecops.yml/badge.svg)](https://github.com/jorgemusin2005-droid/Pipeline-de-Datos-ETL/actions/workflows/devsecops.yml)
+[![DevSecOps](https://github.com/jorgeperezdelrey/Pipeline-de-Datos-ETL/actions/workflows/devsecops.yml/badge.svg)](https://github.com/jorgeperezdelrey/Pipeline-de-Datos-ETL/actions/workflows/devsecops.yml)
 
 ¿Cómo convertir un fichero de viajes en cifras diarias de demanda e ingresos sin contar dos veces el mismo trayecto? Este pipeline lee los registros de Yellow Taxi, valida y depura los viajes con PySpark y carga cinco tablas analíticas en MySQL.
 
